@@ -2,7 +2,7 @@
 <idea-plugin>
   <id>dev.local.gifviewer</id>
   <name>Animated GIF Viewer</name>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
   <vendor>Luigi Catello</vendor>
 
   <description><![CDATA[
@@ -14,6 +14,8 @@
   ]]></description>
 
   <change-notes><![CDATA[
+    <b>1.1.1</b>: fixes jittery playback in split editors. The status line's changing width was leaking into the
+    editor's minimum size, so the divider moved and the image was resized on every frame.<br>
     <b>1.1.0</b>: updates now come from the plugin's GitHub releases. The GitHub update repository is added
     once and set as the plugin's update source, which fixes "Unable to identify where Animated GIF Viewer was
     installed from". Releases are built and published by GitHub Actions.<br>

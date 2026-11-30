@@ -17,7 +17,7 @@ source test/sandbox.sh
 
 set +e
 run_sandbox_ide gifviewer-selftest "$GIF_A" "$GIF_B" "$OUT" \
-  | tee "$OUT/raw.log" | grep -E '^(PASS|FAIL|SELFTEST|starter|providers|frame after|after overwrite|final status|update source|snapshot|status was|IDE did not exit|THREAD|[a-zA-Z.]+(Exception|Error))'
+  | tee "$OUT/raw.log" | grep -E '^(PASS|FAIL|SELFTEST|starter|providers|frame after|after overwrite|final status|update source|layout check|snapshot|status was|IDE did not exit|THREAD|[a-zA-Z.]+(Exception|Error))'
 set -e
 cp "$SANDBOX/log/idea.log" "$OUT/idea.log"; grep -E " (ERROR|SEVERE) " "$OUT/idea.log" | grep -i -E "gifviewer|dev\.local" || true
 

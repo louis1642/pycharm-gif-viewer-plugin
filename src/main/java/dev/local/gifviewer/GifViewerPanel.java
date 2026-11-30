@@ -70,6 +70,9 @@ final class GifViewerPanel extends JPanel implements Disposable {
   private final VirtualFile file;
   private final ImageView view = new ImageView();
   private final JBScrollPane scrollPane = new JBScrollPane(view);
+  /** Frame counter; reserves the width of its widest possible text so changing digits never shift the layout. */
+  private final FrameLabel frameLabel = new FrameLabel();
+  /** Everything else (size, duration, zoom, messages); takes only the space left and is clipped, never pushes. */
   private final JBLabel status = new JBLabel();
   private final ComboBox<String> speedBox = new ComboBox<>();
   private final Timer timer = new Timer(0, e -> advance());
@@ -112,14 +115,29 @@ final class GifViewerPanel extends JPanel implements Disposable {
       if (playing) schedule();
     });
 
-    JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0));
-    right.setOpaque(false);
-    right.add(status);
-    right.add(speedBox);
+    // Layout rule: nothing in this bar may depend on the status text's width. A content-dependent minimum width
+    // propagates to the editor, and in a split editor the splitter then moves its divider on every frame.
+    frameLabel.setHorizontalAlignment(SwingConstants.RIGHT);  // hug the info text; slack goes to the left
+    status.setMinimumSize(new Dimension(0, 0));
+    status.setBorder(JBUI.Borders.emptyLeft(12));
+    JPanel statusLine = new JPanel(new BorderLayout());
+    statusLine.setOpaque(false);
+    statusLine.setMinimumSize(new Dimension(0, 0));
+    statusLine.add(frameLabel, BorderLayout.WEST);
+    statusLine.add(status, BorderLayout.CENTER);
 
-    JPanel top = new JPanel(new BorderLayout());
+    JPanel speedHolder = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0));
+    speedHolder.setOpaque(false);
+    speedHolder.add(speedBox);
+
+    JPanel top = new JPanel(new BorderLayout()) {
+      @Override public Dimension getMinimumSize() {
+        return new Dimension(0, super.getMinimumSize().height);
+      }
+    };
     top.add(toolbar.getComponent(), BorderLayout.WEST);
-    top.add(right, BorderLayout.EAST);
+    top.add(statusLine, BorderLayout.CENTER);
+    top.add(speedHolder, BorderLayout.EAST);
     top.setBorder(BorderFactory.createCompoundBorder(JBUI.Borders.customLineBottom(JBUI.CurrentTheme.Editor.BORDER_COLOR),
                                                      JBUI.Borders.emptyRight(6)));
 
@@ -151,6 +169,15 @@ final class GifViewerPanel extends JPanel implements Disposable {
     load();
   }
 
+  /**
+   * Constant and small: the editor's minimum size must not follow its content (see the status bar layout), or
+   * a split editor's divider would move whenever the content changes.
+   */
+  @Override
+  public Dimension getMinimumSize() {
+    return JBUI.size(80, 60);
+  }
+
   JComponent getPreferredFocusedComponent() {
     return view;
   }
@@ -170,7 +197,10 @@ final class GifViewerPanel extends JPanel implements Disposable {
   private void load() {
     long generation = ++loadGeneration;
     timer.stop();
-    if (source == null) status.setText("Loading…");
+    if (source == null) {
+      frameLabel.setText("");
+      status.setText("Loading…");
+    }
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
       byte[] bytes;
       try {
@@ -209,6 +239,7 @@ final class GifViewerPanel extends JPanel implements Disposable {
     if (source != null) source.close();
     source = newSource;
     fileSizeText = StringUtil.formatFileSize(fileSize);
+    frameLabel.reserveWidthFor(source);
     setContent(scrollPane);
     if (source.frameCount() == 1) playing = false;
     showFrame(keepFrame, false);
@@ -224,6 +255,8 @@ final class GifViewerPanel extends JPanel implements Disposable {
     frameImage = null;
     JLabel label = new JLabel(new ImageIcon(bytes), SwingConstants.CENTER);
     setContent(new JBScrollPane(label));
+    frameLabel.reserveWidthFor(null);
+    frameLabel.setText("");
     status.setText("Basic playback only (decoder error: " + error.getMessage() + ")");
   }
 
@@ -232,6 +265,7 @@ final class GifViewerPanel extends JPanel implements Disposable {
     JBLabel label = new JBLabel(message, SwingConstants.CENTER);
     label.setForeground(UIUtil.getErrorForeground());
     setContent(label);
+    frameLabel.setText("");
     status.setText("");
   }
 
@@ -330,12 +364,15 @@ final class GifViewerPanel extends JPanel implements Disposable {
 
   private void updateStatus() {
     if (source == null) return;
-    GifFrameSource.FrameInfo info = source.frame(frameIndex);
-    String state = source.frameCount() < 2 ? "" : (playing ? "" : "Paused · ");
-    status.setText(String.format(Locale.ROOT, "%sFrame %d / %d · %d ms · %d × %d · %.1f s · %s · %d%%",
-                                 state, frameIndex + 1, source.frameCount(), info.delayMs(),
+    boolean paused = source.frameCount() > 1 && !playing;
+    frameLabel.setText(frameText(paused, frameIndex + 1, source.frameCount(), source.frame(frameIndex).delayMs()));
+    status.setText(String.format(Locale.ROOT, "%d × %d · %.1f s · %s · %d%%",
                                  source.width(), source.height(), source.totalDurationMs() / 1000.0,
                                  fileSizeText, Math.round(effectiveZoom() * 100)));
+  }
+
+  private static String frameText(boolean paused, int frameNumber, int frameCount, int delayMs) {
+    return String.format(Locale.ROOT, "%sFrame %d / %d · %d ms", paused ? "Paused · " : "", frameNumber, frameCount, delayMs);
   }
 
   private void installInputHandling() {
@@ -388,13 +425,76 @@ final class GifViewerPanel extends JPanel implements Disposable {
 
   // ---------------------------------------------------------------- inner classes
 
-  /** Paints the current frame scaled and centred; its preferred size drives the scroll bars. */
-  private final class ImageView extends JComponent {
+  /** Fixed-width label for the frame counter: the width of the widest text this GIF can produce. */
+  private static final class FrameLabel extends JBLabel {
+    private GifFrameSource reservedFor;
+    private int reservedWidth;
+    private java.awt.Font reservedFont;
+
+    void reserveWidthFor(GifFrameSource source) {
+      reservedFor = source;
+      reservedFont = null;  // recompute lazily with the current font
+      revalidate();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+      Dimension size = super.getPreferredSize();
+      if (reservedFor == null) return size;
+      if (reservedFont != getFont()) {
+        reservedFont = getFont();
+        java.awt.FontMetrics metrics = getFontMetrics(reservedFont);
+        int widest = 0;
+        int count = reservedFor.frameCount();
+        for (int i = 0; i < count; i++) {
+          int delay = reservedFor.frame(i).delayMs();
+          widest = Math.max(widest, metrics.stringWidth(frameText(true, i + 1, count, delay)));
+        }
+        java.awt.Insets insets = getInsets();
+        reservedWidth = widest + insets.left + insets.right + JBUI.scale(2);
+      }
+      return new Dimension(Math.max(reservedWidth, 0), size.height);
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+      return getPreferredSize();
+    }
+  }
+
+  /**
+   * Paints the current frame scaled and centred; its preferred size drives the scroll bars. In fit-to-window
+   * mode it tracks the viewport instead, so scroll bars can never appear: otherwise a bar showing up shrinks the
+   * viewport, which changes the fit zoom, which hides the bar again, and the image flickers between two sizes.
+   */
+  private final class ImageView extends JComponent implements javax.swing.Scrollable {
     @Override
     public Dimension getPreferredSize() {
       if (source == null) return new Dimension(0, 0);
       double z = effectiveZoom();
       return new Dimension((int) Math.ceil(source.width() * z), (int) Math.ceil(source.height() * z));
+    }
+
+    @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+
+    @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+      return JBUI.scale(16);
+    }
+
+    @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+      return orientation == SwingConstants.VERTICAL ? visible.height : visible.width;
+    }
+
+    @Override public boolean getScrollableTracksViewportWidth() { return fitToWindow || fitsIn(true); }
+
+    @Override public boolean getScrollableTracksViewportHeight() { return fitToWindow || fitsIn(false); }
+
+    /** Also track the viewport when the zoomed image is smaller, so it stays centred in the whole area. */
+    private boolean fitsIn(boolean horizontal) {
+      java.awt.Container parent = getParent();
+      if (!(parent instanceof javax.swing.JViewport)) return false;
+      Dimension preferred = getPreferredSize();
+      return horizontal ? preferred.width <= parent.getWidth() : preferred.height <= parent.getHeight();
     }
 
     @Override

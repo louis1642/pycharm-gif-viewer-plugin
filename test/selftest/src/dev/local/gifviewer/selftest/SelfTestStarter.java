@@ -119,6 +119,8 @@ public final class SelfTestStarter implements ApplicationStarter {
     check(later[0] != first[0], "animation advances while playing");
     snapshot(root, out.resolve("snapshot_2.png"));
 
+    checkLayoutStableWhilePlaying(root);
+
     JComponent view = edtGet(editor::getPreferredFocusedComponent);
     key(view, "gif.toggle");
     int[] paused = frameOf(root);
@@ -156,6 +158,53 @@ public final class SelfTestStarter implements ApplicationStarter {
 
     edt(() -> Disposer.dispose(editor));
     System.out.println("final status: " + statusText(root));
+  }
+
+  /**
+   * Regression test for the "jittery" bug: the status text's width (which changes with the frame number) leaked
+   * into the editor's minimum size, so in a split editor the IDE moved the divider on every frame, resizing the
+   * image. Lay the editor out narrower than its status text and require the minimum size and every component's
+   * bounds to stay identical across frames.
+   */
+  private void checkLayoutStableWhilePlaying(JComponent root) throws Exception {
+    java.util.Set<String> layouts = new java.util.LinkedHashSet<>();
+    java.util.Set<java.awt.Dimension> minimumSizes = new java.util.LinkedHashSet<>();
+    java.util.Set<String> frames = new java.util.HashSet<>();
+    edt(() -> {
+      root.setSize(420, 300);
+      root.validate();
+      layout(root);
+    });
+    long deadline = System.currentTimeMillis() + 2_000;
+    while (System.currentTimeMillis() < deadline) {
+      String sample = edtGet(() -> {
+        root.validate();
+        layout(root);
+        minimumSizes.add(new java.awt.Dimension(root.getMinimumSize().width, root.getMinimumSize().height));
+        StringBuilder labels = new StringBuilder();
+        collectLabels(root, labels);
+        StringBuilder sb = new StringBuilder();
+        describeBounds(root, root, sb);
+        return labels.toString().replace('\n', ' ') + "\n" + sb;
+      });
+      int split = sample.indexOf('\n');
+      frames.add(sample.substring(0, split));
+      layouts.add(sample.substring(split + 1));
+      Thread.sleep(15);
+    }
+    System.out.println("layout check: " + frames.size() + " distinct frames, " + layouts.size()
+                       + " distinct layouts, minimum sizes " + minimumSizes);
+    check(frames.size() > 5, "layout check saw the animation play");
+    check(minimumSizes.size() == 1, "editor minimum size is constant while playing");
+    check(minimumSizes.stream().allMatch(d -> d.width <= 200), "editor minimum width does not follow the status text");
+    check(layouts.size() == 1, "no component moves or resizes while playing (narrow editor)");
+  }
+
+  private static void describeBounds(Component c, Component root, StringBuilder sb) {
+    if (!c.isVisible()) return;
+    java.awt.Rectangle r = SwingUtilities.convertRectangle(c.getParent() == null ? c : c.getParent(), c.getBounds(), root);
+    sb.append(c.getClass().getName()).append(r).append('\n');
+    if (c instanceof Container container) for (Component child : container.getComponents()) describeBounds(child, root, sb);
   }
 
   /** Opening the editor must have registered the GitHub repository and made it the plugin's update source. */
