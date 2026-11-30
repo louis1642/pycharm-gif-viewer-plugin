@@ -10,5 +10,6 @@
   <depends>dev.local.gifviewer</depends>
   <extensions defaultExtensionNs="com.intellij">
     <appStarter id="gifviewer-selftest" implementation="dev.local.gifviewer.selftest.SelfTestStarter"/>
+    <appStarter id="gifviewer-check-repo" implementation="dev.local.gifviewer.selftest.CheckRepositoryStarter"/>
   </extensions>
 </idea-plugin>

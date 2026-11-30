@@ -143,6 +143,14 @@ plus a test-only companion plugin (`test/selftest/`, an `appStarter`). It then c
 
 It also writes PNG snapshots of the editor to `out-dir` (default `build/selftest`).
 
+**Update repository check** (macOS). This reads the published `updatePlugins.xml` with the IDE's own
+repository client, the same code the update checker uses, including GitHub's redirects. It confirms that the
+repository offers the plugin:
+
+```bash
+test/check_update_repo.sh 1.1.0     # optionally: <expected-version> <repository-url>
+```
+
 > The companion plugin in `test/selftest/` exists only for this test. Do not install it in a real IDE.
 
 What the automated tests cannot cover: the toolbar is filled in only once it appears on screen, so the
