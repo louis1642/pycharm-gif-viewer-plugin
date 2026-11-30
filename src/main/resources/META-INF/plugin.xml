@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<idea-plugin>
+  <id>dev.local.gifviewer</id>
+  <name>Animated GIF Viewer</name>
+  <version>1.0.0</version>
+  <vendor>Luigi Catello</vendor>
+
+  <description><![CDATA[
+    Plays animated GIF files in the editor instead of showing only their first frame.<br>
+    Play/pause, frame stepping, playback speed, zoom and fit-to-window, and automatic
+    reload when the GIF is rewritten on disk.<br><br>
+    Keys (click the image first): <b>Space</b> play/pause, <b>&larr;/&rarr;</b> previous/next frame,
+    <b>Home</b> first frame, <b>Cmd/Ctrl + wheel</b> zoom.
+  ]]></description>
+
+  <!-- 263 = 2026.3. No upper bound: the plugin only uses long-stable platform APIs. -->
+  <idea-version since-build="263"/>
+
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <!-- order="first" + HIDE_OTHER_EDITORS policy: replaces the built-in static image viewer for .gif files. -->
+    <fileEditorProvider implementation="dev.local.gifviewer.GifEditorProvider" order="first"/>
+  </extensions>
+</idea-plugin>

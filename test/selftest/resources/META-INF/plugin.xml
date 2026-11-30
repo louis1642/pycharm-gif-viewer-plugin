@@ -1,0 +1,14 @@
+<!-- Test-only plugin: never install it in a real IDE. Used by test/run_selftest.sh in a sandboxed, headless IDE. -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<idea-plugin>
+  <id>dev.local.gifviewer.selftest</id>
+  <name>Animated GIF Viewer Self-Test</name>
+  <version>1.0.0</version>
+  <vendor>Luigi Catello</vendor>
+  <idea-version since-build="263"/>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>dev.local.gifviewer</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <appStarter id="gifviewer-selftest" implementation="dev.local.gifviewer.selftest.SelfTestStarter"/>
+  </extensions>
+</idea-plugin>
