@@ -1,5 +1,9 @@
 # Animated GIF Viewer for PyCharm
 
+[![Build](https://github.com/louis1642/pycharm-gif-viewer-plugin/actions/workflows/build.yml/badge.svg)](https://github.com/louis1642/pycharm-gif-viewer-plugin/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/louis1642/pycharm-gif-viewer-plugin)](https://github.com/louis1642/pycharm-gif-viewer-plugin/releases/latest)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
 A small IntelliJ Platform plugin that **plays animated GIFs** in PyCharm (and other JetBrains IDEs).
 
 The built-in image viewer in JetBrains IDEs shows only the first frame of a GIF. This plugin replaces it for
@@ -23,6 +27,8 @@ It was written for checking simulation output (e.g. matplotlib/imageio animation
   pixel by pixel against Pillow.
 - **Graceful fallback**: if the JDK decoder rejects a malformed GIF, the file is still animated using AWT's
   built-in GIF renderer, without the controls.
+- **Updates from GitHub**: installed copies pick up new releases through the IDE's normal plugin update
+  check (see [Updates](#updates)).
 
 ### Keyboard shortcuts
 
@@ -39,19 +45,47 @@ Click the image first so the viewer has keyboard focus.
 
 - A JetBrains IDE on platform build **263 (2026.3) or newer**. Developed and tested with
   PyCharm 2026.3.0.2 (build PY-263.7307.351) on macOS (Apple silicon).
-- To build: only the IDE itself. The build uses the IDE's bundled JDK and its own platform jars, so there is
-  no Gradle, no separate JDK and nothing to download.
+- To build locally: only the IDE itself. The build uses the IDE's bundled JDK and its own platform jars, so
+  there is no Gradle, no separate JDK and nothing to download. CI builds with JDK 25 against the PyCharm
+  platform jars from JetBrains' Maven repository.
 - To run the decoder tests: [uv](https://docs.astral.sh/uv/) (Pillow and NumPy go into a throwaway environment).
 
 ## Installation
 
-1. Build the plugin (see below), or use a jar you already built:
-   `build/distributions/pycharm-gif-viewer-<version>.jar`.
+1. Download `pycharm-gif-viewer-<version>.jar` from the
+   [latest release](https://github.com/louis1642/pycharm-gif-viewer-plugin/releases/latest), or
+   [build it yourself](#building).
 2. In the IDE: **Settings → Plugins → ⚙ → Install Plugin from Disk…** and select the jar.
 3. Restart the IDE. Opening any `.gif` now shows the animated viewer.
 
 To remove it, uninstall *Animated GIF Viewer* from the same Plugins page. The built-in image viewer then
 handles GIFs again.
+
+## Updates
+
+The plugin is not on JetBrains Marketplace. Updates come from this repository's GitHub releases, which act
+as a [custom plugin repository](https://plugins.jetbrains.com/docs/intellij/custom-plugin-repository.html):
+
+```
+https://github.com/louis1642/pycharm-gif-viewer-plugin/releases/latest/download/updatePlugins.xml
+```
+
+Every release publishes `updatePlugins.xml` next to the jar. The URL above always points to the newest one.
+
+**Automatic setup (1.1.0 and later).** The IDE records where each plugin came from, and a jar installed from
+disk has no recorded source. That is what causes the *"Cannot update plugin: Unable to identify where Animated
+GIF Viewer was installed from"* notification. On first start, the plugin fixes this by itself:
+
+- it adds the URL above to **Settings → Plugins → ⚙ → Manage Plugin Repositories**. This happens once: if you
+  remove the repository later, it is not added back;
+- it sets that repository as the plugin's **Updates from** source, but only while no source is recorded.
+  A source you chose yourself is never changed.
+
+From then on the IDE's normal plugin update check offers new releases.
+
+**Manual setup** (version 1.0.0, or to redo it): add the URL above under **Manage Plugin Repositories**.
+Then open the plugin's page in **Settings → Plugins** (or click *Choose where to get updates from* in the
+notification) and set **Updates from** to that repository.
 
 ## Building
 
@@ -59,10 +93,12 @@ handles GIFs again.
 ./build.sh
 ```
 
-The script compiles against `/Applications/PyCharm.app` by default. To build against a different IDE install:
+The script compiles against `/Applications/PyCharm.app` by default, with that IDE's bundled JDK.
+`IDE_HOME` selects another IDE: a macOS `.app` bundle, or an unpacked IDE with a top-level `lib/` (as on
+Linux, or in CI). `JAVAC` overrides the compiler.
 
 ```bash
-IDE_HOME="/Applications/PyCharm CE.app" ./build.sh
+IDE_HOME="$HOME/ide/pycharm-2026.3" JAVAC="$(command -v javac)" ./build.sh
 ```
 
 The output is `build/distributions/pycharm-gif-viewer-<version>.jar`. The jar is a plain IntelliJ plugin
@@ -89,7 +125,7 @@ zero-length delays. It decodes each one with the plugin's decoder and checks tha
 - jumping to frames in random order (which uses the snapshot path) gives exactly the same pixels as
   decoding them in order.
 
-**End-to-end test.** This runs in a real IDE:
+**End-to-end test** (macOS). This runs in a real IDE:
 
 ```bash
 test/run_selftest.sh first.gif second-with-different-frame-count.gif [out-dir]
@@ -101,7 +137,9 @@ plus a test-only companion plugin (`test/selftest/`, an `appStarter`). It then c
 - the GIF viewer is the only editor offered for `.gif` files, so the built-in viewer is hidden;
 - the GIF decodes and playback advances;
 - Space pauses and resumes, and ←/→ step frames and wrap around;
-- overwriting the file on disk triggers a reload (the frame count changes to the second GIF's).
+- overwriting the file on disk triggers a reload (the frame count changes to the second GIF's);
+- the GitHub update repository is added and set as the plugin's update source, and after the IDE exits
+  normally both are found in the saved settings (`updates.xml`, `pluginUpdateSources.xml`).
 
 It also writes PNG snapshots of the editor to `out-dir` (default `build/selftest`).
 
@@ -109,6 +147,30 @@ It also writes PNG snapshots of the editor to `out-dir` (default `build/selftest
 
 What the automated tests cannot cover: the toolbar is filled in only once it appears on screen, so the
 headless snapshots show an empty toolbar. Check the toolbar icons by hand after installing.
+
+## Continuous integration and releases
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs on every push to `main` and on every pull
+request. It:
+
+1. downloads the PyCharm platform jars once from JetBrains' Maven repository (then caches them);
+2. builds the plugin with JDK 25;
+3. runs the decoder tests;
+4. uploads the jar as a workflow artifact.
+
+To publish a release:
+
+1. Bump `<version>` in [`plugin.xml`](src/main/resources/META-INF/plugin.xml) and add a line to
+   `<change-notes>`.
+2. Commit, then tag and push:
+   ```bash
+   git tag v1.2.0
+   git push origin main v1.2.0
+   ```
+
+For a `v*` tag the workflow also checks that the tag matches the plugin version. It then generates
+`updatePlugins.xml` with [`scripts/make_update_xml.py`](scripts/make_update_xml.py) and creates the GitHub
+release with both files. Installed copies see the new version at their next plugin update check.
 
 ## Design
 
@@ -118,6 +180,7 @@ headless snapshots show an empty toolbar. Check the toolbar icons by hand after 
 | [`GifFileEditor`](src/main/java/dev/local/gifviewer/GifFileEditor.java) | The `FileEditor` wrapper. Pauses and resumes playback when the tab is hidden or shown. |
 | [`GifViewerPanel`](src/main/java/dev/local/gifviewer/GifViewerPanel.java) | The UI: toolbar, status line, playback timer, zoom, key bindings and reload on VFS content changes. All of its state stays on the UI thread; decoding runs on a pooled thread. |
 | [`GifFrameSource`](src/main/java/dev/local/gifviewer/GifFrameSource.java) | Decodes and composites frames. Independent of the IDE, so it can be tested on its own. |
+| [`UpdateSourceSetup`](src/main/java/dev/local/gifviewer/UpdateSourceSetup.java) | Registers the GitHub update repository and sets it as the plugin's update source (see [Updates](#updates)). Runs at application start and again when an editor opens, which covers installs without a restart. |
 
 **Compositing.** Frames are drawn onto one ARGB canvas at their offsets. After each frame, its disposal
 method is applied: *keep*, *restore to background* (cleared to transparent, as browsers do) or *restore to

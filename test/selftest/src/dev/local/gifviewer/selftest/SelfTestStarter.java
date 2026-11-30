@@ -5,6 +5,7 @@ package dev.local.gifviewer.selftest;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ApplicationStarter;
+import com.intellij.openapi.application.ex.ApplicationEx;
 import com.intellij.openapi.fileEditor.FileEditor;
 import com.intellij.openapi.fileEditor.FileEditorProvider;
 import com.intellij.openapi.fileEditor.ex.FileEditorProviderManager;
@@ -57,8 +58,20 @@ public final class SelfTestStarter implements ApplicationStarter {
       }
       System.out.println(failures == 0 ? "SELFTEST PASSED" : "SELFTEST FAILED (" + failures + ")");
       System.out.flush();
-      Runtime.getRuntime().halt(failures == 0 ? 0 : 1);
+      int code = failures == 0 ? 0 : 1;
+      // Exit normally so the IDE performs its forced on-exit save: run_selftest.sh then checks that the update
+      // repository and update source reached the settings files. halt() is only a fallback if exit hangs.
+      SwingUtilities.invokeLater(() -> ((ApplicationEx) ApplicationManager.getApplication())
+        .exit(ApplicationEx.FORCE_EXIT | ApplicationEx.EXIT_CONFIRMED | ApplicationEx.SAVE, code));
+      try {
+        Thread.sleep(60_000);
+      }
+      catch (InterruptedException ignored) {
+      }
+      System.out.println("IDE did not exit in time; halting");
+      Runtime.getRuntime().halt(code);
     }, "gifviewer-selftest");
+    worker.setDaemon(true);
     worker.start();
   }
 
@@ -95,6 +108,7 @@ public final class SelfTestStarter implements ApplicationStarter {
     });
     FileEditor editor = editorRef.get();
     JComponent root = editor.getComponent();
+    checkUpdateSource();
 
     int[] first = waitForFrame(root, 20_000);
     check(first != null, "decoded and showing a frame");
@@ -142,6 +156,23 @@ public final class SelfTestStarter implements ApplicationStarter {
 
     edt(() -> Disposer.dispose(editor));
     System.out.println("final status: " + statusText(root));
+  }
+
+  /** Opening the editor must have registered the GitHub repository and made it the plugin's update source. */
+  private void checkUpdateSource() throws Exception {
+    String url = dev.local.gifviewer.UpdateSourceSetup.REPOSITORY_URL;
+    var settings = com.intellij.openapi.updateSettings.impl.UpdateSettings.getInstance();
+    check(settings.getStoredPluginHosts().contains(url), "GitHub update repository added to custom plugin repositories");
+
+    var id = com.intellij.openapi.extensions.PluginId.getId("dev.local.gifviewer");
+    var service = com.intellij.openapi.updateSettings.impl.PluginUpdateSourceService.getInstance();
+    var source = service.getPluginUpdateSourceId(id);
+    System.out.println("update source: " + (source == null ? null : source.getPresentableName()));
+    var descriptor = com.intellij.ide.plugins.PluginManagerCore.getPlugin(id);
+    check(descriptor != null && !service.isMissingPluginUpdateSource(descriptor), "plugin has an update source");
+    check(source != null && source.getPresentableName().contains("github.com"), "update source is the GitHub repository");
+
+    // Persistence is checked by run_selftest.sh after the IDE has exited (these components are saved on exit).
   }
 
   private static int countFrames(Path gif) throws Exception {

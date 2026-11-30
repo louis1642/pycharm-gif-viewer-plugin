@@ -2,7 +2,7 @@
 <idea-plugin>
   <id>dev.local.gifviewer</id>
   <name>Animated GIF Viewer</name>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <vendor>Luigi Catello</vendor>
 
   <description><![CDATA[
@@ -13,6 +13,13 @@
     <b>Home</b> first frame, <b>Cmd/Ctrl + wheel</b> zoom.
   ]]></description>
 
+  <change-notes><![CDATA[
+    <b>1.1.0</b>: updates now come from the plugin's GitHub releases. The GitHub update repository is added
+    once and set as the plugin's update source, which fixes "Unable to identify where Animated GIF Viewer was
+    installed from". Releases are built and published by GitHub Actions.<br>
+    <b>1.0.0</b>: first version.
+  ]]></change-notes>
+
   <!-- 263 = 2026.3. No upper bound: the plugin only uses long-stable platform APIs. -->
   <idea-version since-build="263"/>
 
@@ -22,4 +29,9 @@
     <!-- order="first" + HIDE_OTHER_EDITORS policy: replaces the built-in static image viewer for .gif files. -->
     <fileEditorProvider implementation="dev.local.gifviewer.GifEditorProvider" order="first"/>
   </extensions>
+
+  <applicationListeners>
+    <!-- Points this plugin's updates at its GitHub releases (see UpdateSourceSetup). -->
+    <listener class="dev.local.gifviewer.UpdateSourceSetup" topic="com.intellij.ide.AppLifecycleListener"/>
+  </applicationListeners>
 </idea-plugin>

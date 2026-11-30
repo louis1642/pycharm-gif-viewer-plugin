@@ -29,6 +29,7 @@ public final class GifEditorProvider implements FileEditorProvider, DumbAware {
 
   @Override
   public @NotNull FileEditor createEditor(@NotNull Project project, @NotNull VirtualFile file) {
+    UpdateSourceSetup.ensureConfigured();  // covers installs that did not restart the IDE (no appStarted event)
     return new GifFileEditor(file);
   }
 

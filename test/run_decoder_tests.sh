@@ -8,8 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-IDE_HOME="${IDE_HOME:-/Applications/PyCharm.app}"
-JAVA="$IDE_HOME/Contents/jbr/Contents/Home/bin/java"
+source scripts/ide-env.sh
 
 ./build.sh >/dev/null
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gifviewer-decoder.XXXXXX")"

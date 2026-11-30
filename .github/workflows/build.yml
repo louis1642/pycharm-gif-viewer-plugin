@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds and tests the plugin on every push and pull request. Pushing a tag vX.Y.Z (matching <version> in
+# plugin.xml) additionally publishes a GitHub release with the jar and updatePlugins.xml. updatePlugins.xml is
+# the custom plugin repository that installed copies poll for updates (see UpdateSourceSetup).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # IntelliJ Platform build to compile against: PyCharm from JetBrains' Maven repository (flat layout, lib/*.jar).
+  IDE_VERSION: 2026.3.0.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25 (the platform's runtime version)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache IDE platform jars
+        id: ide-cache
+        uses: actions/cache@v4
+        with:
+          path: ide
+          key: pycharm-${{ env.IDE_VERSION }}-lib
+
+      - name: Download IDE platform jars
+        if: steps.ide-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o ide.zip \
+            "https://cache-redirector.jetbrains.com/intellij-repository/releases/com/jetbrains/intellij/pycharm/pycharm/${IDE_VERSION}/pycharm-${IDE_VERSION}.zip"
+          unzip -q ide.zip 'lib/*.jar' -d ide
+          rm ide.zip
+          ls ide/lib | wc -l
+
+      - name: Build
+        run: IDE_HOME="$PWD/ide" ./build.sh
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Decoder tests (pixel-exact against Pillow)
+        run: IDE_HOME="$PWD/ide" test/run_decoder_tests.sh
+
+      - name: Upload plugin jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-jar
+          path: build/distributions/*.jar
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+          path: dist
+
+      - name: Check tag matches plugin version
+        id: version
+        run: |
+          version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' src/main/resources/META-INF/plugin.xml | head -1)"
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match plugin.xml version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Generate updatePlugins.xml
+        run: |
+          jar="pycharm-gif-viewer-${{ steps.version.outputs.version }}.jar"
+          test -f "dist/$jar"
+          python3 scripts/make_update_xml.py src/main/resources/META-INF/plugin.xml \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/$jar" \
+            > dist/updatePlugins.xml
+          cat dist/updatePlugins.xml
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.jar dist/updatePlugins.xml \
+            --verify-tag \
+            --title "Animated GIF Viewer ${{ steps.version.outputs.version }}" \
+            --notes "Install: Settings → Plugins → ⚙ → Install Plugin from Disk… and pick the jar below.
+          Updates: installed copies (1.1.0+) receive further releases automatically from
+          https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/updatePlugins.xml
+
+          Built against PyCharm ${IDE_VERSION}; requires build 263 (2026.3) or newer." \
+            --generate-notes
